@@ -295,3 +295,115 @@
     (ok true)
   )
 )
+
+;; EMERGENCY CONTROLS
+
+;; Activates emergency protocol suspension
+(define-public (pause-contract)
+  (begin
+    (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+    (var-set contract-paused true)
+    (ok true)
+  )
+)
+
+;; Resumes normal protocol operations
+(define-public (resume-contract)
+  (begin
+    (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+    (var-set contract-paused false)
+    (ok true)
+  )
+)
+
+;; READ-ONLY QUERY FUNCTIONS
+
+;; Retrieves protocol owner address
+(define-read-only (get-contract-owner)
+  (ok CONTRACT-OWNER)
+)
+
+;; Returns total STX locked in QuantumVault
+(define-read-only (get-stx-pool)
+  (ok (var-get stx-pool))
+)
+
+;; Returns total governance proposals created
+(define-read-only (get-proposal-count)
+  (ok (var-get proposal-count))
+)
+
+;; INTERNAL UTILITY FUNCTIONS
+
+;; Calculates quantum tier positioning based on stake amount
+(define-private (get-tier-info (stake-amount uint))
+  (if (>= stake-amount u10000000)
+    {
+      tier-level: u3,
+      reward-multiplier: u200,
+    } ;; Quantum Tier III: Elite
+    (if (>= stake-amount u5000000)
+      {
+        tier-level: u2,
+        reward-multiplier: u150,
+      } ;; Quantum Tier II: Advanced
+      {
+        tier-level: u1,
+        reward-multiplier: u100,
+      } ;; Quantum Tier I: Entry
+    )
+  )
+)
+
+;; Computes reward multiplier based on commitment lock duration
+(define-private (calculate-lock-multiplier (lock-period uint))
+  (if (>= lock-period u8640) ;; 60-day commitment
+    u150 ;; 1.5x quantum boost
+    (if (>= lock-period u4320) ;; 30-day commitment
+      u125 ;; 1.25x quantum boost
+      u100 ;; 1x base rate (no commitment)
+    )
+  )
+)
+
+;; Computes accumulated rewards for staking position
+(define-private (calculate-rewards
+    (user principal)
+    (blocks uint)
+  )
+  (let (
+      (staking-position (unwrap! (map-get? StakingPositions user) u0))
+      (user-position (unwrap! (map-get? UserPositions user) u0))
+      (stake-amount (get amount staking-position))
+      (base-rate (var-get base-reward-rate))
+      (multiplier (get rewards-multiplier user-position))
+    )
+    ;; Quantum reward formula: (stake * rate * multiplier * blocks) / annual_blocks
+    (/ (* (* (* stake-amount base-rate) multiplier) blocks) u14400000)
+  )
+)
+
+;; Validates proposal description meets protocol standards
+(define-private (is-valid-description (desc (string-utf8 256)))
+  (and
+    (>= (len desc) u10) ;; Minimum descriptive length
+    (<= (len desc) u256) ;; Maximum character limit
+  )
+)
+
+;; Validates commitment lock period options
+(define-private (is-valid-lock-period (lock-period uint))
+  (or
+    (is-eq lock-period u0) ;; No commitment lock
+    (is-eq lock-period u4320) ;; 30-day commitment
+    (is-eq lock-period u8640) ;; 60-day commitment
+  )
+)
+
+;; Validates governance voting period parameters
+(define-private (is-valid-voting-period (period uint))
+  (and
+    (>= period u100) ;; Minimum deliberation period
+    (<= period u2880) ;; Maximum voting window (~20 hours)
+  )
+)
